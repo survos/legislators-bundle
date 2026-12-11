@@ -1,48 +1,54 @@
 # survos/legislators-bundle
 
-Every member of the US Congress since 1789, plus presidents and vice presidents, from one read-only DuckDB file,
-and a resolver that links a name as a newspaper writes it ("Senator Clay", "Rep. Smith (R-Ohio)", "ex-President
-Grant") to the person, using the date of the text and the state it was published in.
+Every member of the US Congress since 1789, plus presidents and vice presidents, from one read-only file (DuckDB or
+SQLite), and a resolver that links a name as a newspaper writes it ("Senator Clay", "Rep. Smith (R-Ohio)",
+"ex-President Grant") to the person, using the date of the text and the state it was published in.
 
 Deterministic, no model: the same mention, date and file give the same candidates, and every point of a score has
 a reason. Use it after NER has found a person's name (media-depot's `rend:ner`), or on its own.
 
 ## The data file
 
-`congress.duckdb` (about 14 MB) is built by Bench, which also publishes it as the Jardinado
+The [museado/congress-legislators](https://huggingface.co/datasets/museado/congress-legislators) dataset has the same
+tables as `congress.duckdb` and as `congress.sqlite` (about 14 MB each). The bundle only reads: it runs the same SQL on
+either file, so an app needs `pdo_sqlite` or `pdo_duckdb`, never DuckDB itself. The data is a snapshot of the
+[unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) files (CC0), published
+occasionally; Wikidata supplies portraits and the Wikidata ids of presidents the executive file lacks.
+
+Bench builds and publishes it (`tools/embedded-catalog/congress`), and serves it as the Jardinado
 [congress collection](https://congress.jardinado.com/):
 
 ```bash
-cd ~/sites/bench && tools/embedded-catalog/build.sh congress     # var/data/embedded/congress.duckdb, about a second
+cd ~/sites/bench
+tools/embedded-catalog/build.sh congress             # congress.duckdb, then congress.sqlite and *.jsonl.gz (export.sh)
+tools/embedded-catalog/congress/publish.sh           # upload to the Hugging Face dataset
 ```
-
-Sources: the [unitedstates project](https://github.com/unitedstates/congress-legislators)'s current, historical and
-executive files (CC0), and Wikidata for portraits and for the Wikidata ids of presidents the executive file lacks.
 
 | Table | Rows | What |
 |---|---|---|
-| `person` | 12,798 | id (Bioguide id, or `govtrack-<id>` for executives never in Congress), name parts, birthday, Wikidata, ICPSR, GovTrack; `ids`, `other_names`, `family`, `leadership_roles` as VARIANT |
-| `term` | 45,669 | office (`senate`, `house`, `president`, `vice_president`), state, district, class, party, dates, `first_congress`/`last_congress`; `party_affiliations` as VARIANT |
+| `person` | 12,798 | id (Bioguide id, or `govtrack-<id>` for executives never in Congress), name parts, birthday, Wikidata, ICPSR, GovTrack; `ids`, `other_names`, `family`, `leadership_roles` (VARIANT in DuckDB, JSON text in SQLite) |
+| `term` | 45,669 | office (`senate`, `house`, `president`, `vice_president`), state, district, class, party, dates (`YYYY-MM-DD`), `first_congress`/`last_congress` |
 | `alias` | 55,497 | `name_key()` of each name form (last, first last, initials, nickname, official, former names) → person |
 | `photo` | 10,824 | Wikimedia Commons portrait (Wikidata P18): file, 330 px thumbnail URL, file page |
 | `congress` | 125 | nominal start and end of each Congress |
-| `state` | 59 | states, DC and territories (including Dakota and Orleans), with the abbreviations old papers use ("Penn'a", "N. Dak.") |
+| `state`, `state_key` | 59, 192 | states, DC and territories (including Dakota and Orleans), and every key a text may use for them ("Penn'a", "N. Dak.") |
 
-`records`, `record_details`, `_collection` and the FTS tables are Jardinado's. Portraits carry their own Commons
-licenses: check `photo.file_page` before reusing one (survos/wiki-bundle's `CommonsService::imageInfo()` reads license
-and author).
+The DuckDB file also has Jardinado's `records`, `record_details` and full-text index. Portraits carry their own
+Commons licenses: check `photo.file_page` before reusing one (survos/wiki-bundle's `CommonsService::imageInfo()` reads
+license and author).
 
 ## Configuration
 
 ```yaml
 survos_legislators:
-    duckdb_uri: '%kernel.project_dir%/../bench/var/data/embedded/congress.duckdb'   # local path: read in place
-    # duckdb_uri: 'hf://datasets/museado/congress/congress.duckdb'                   # remote: copied once into data_dir
+    uri: 'hf://datasets/museado/congress-legislators/congress.sqlite'   # downloaded once into data_dir over HTTPS
+    # uri: 'hf://datasets/museado/congress-legislators/congress.duckdb' # with ext-pdo_duckdb 2.0 or later
+    # uri: '%kernel.project_dir%/../bench/var/data/embedded/congress.duckdb'  # a local path is read in place
     # data_dir: '%kernel.project_dir%/var/legislators'
-    # duckdb_cache: true
 ```
 
-Requires `ext-pdo_duckdb` (2.0 or later: the file uses VARIANT columns).
+With no `uri`, the bundle reads `<data_dir>/congress.duckdb` when pdo_duckdb is loaded and the file exists, otherwise
+`<data_dir>/congress.sqlite`. `bin/console legislators:fetch` downloads a remote file again.
 
 ## Use
 
@@ -86,7 +92,9 @@ hand-linked articles.
 ## Tests
 
 ```bash
-LEGISLATORS_DUCKDB=~/sites/bench/var/data/embedded/congress.duckdb vendor/bin/phpunit
+LEGISLATORS_DUCKDB=~/sites/bench/var/data/embedded/congress.duckdb \
+LEGISLATORS_SQLITE=~/sites/bench/var/data/export/congress/congress.sqlite vendor/bin/phpunit
 ```
 
-Without `LEGISLATORS_DUCKDB` the resolver tests are skipped; the mention parser and boot tests still run.
+Each resolver case runs on every file that is set, and one test checks that both drivers return the same candidates
+and scores. With neither set, the resolver tests are skipped; the mention parser and boot tests still run.

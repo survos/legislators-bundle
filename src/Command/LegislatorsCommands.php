@@ -98,7 +98,7 @@ final readonly class LegislatorsCommands
         return Command::SUCCESS;
     }
 
-    #[AsCommand('legislators:fetch', 'Copy the configured remote duckdb_uri into data_dir, replacing the cached file')]
+    #[AsCommand('legislators:fetch', 'Download the configured remote uri into data_dir again, replacing the copy')]
     public function fetch(SymfonyStyle $io): int
     {
         $io->success('Fetched '.$this->db->fetch());
@@ -109,9 +109,9 @@ final readonly class LegislatorsCommands
     #[AsCommand('legislators:info', 'Where the congress file is and what it was built from')]
     public function info(SymfonyStyle $io): int
     {
-        $counts = $this->db->fetchAll('SELECT (SELECT count(*) FROM leg.person) AS people, (SELECT count(*) FROM leg.term) AS terms,
-            (SELECT count(*) FROM leg.alias) AS aliases, (SELECT count(*) FROM leg.photo) AS photos')[0];
-        $io->definitionList(['file' => $this->db->location()], ...array_map(static fn (string $k, mixed $v): array => [$k => (string) $v],
+        $counts = $this->db->fetchAll('SELECT (SELECT count(*) FROM person) AS people, (SELECT count(*) FROM term) AS terms,
+            (SELECT count(*) FROM alias) AS aliases, (SELECT count(*) FROM photo) AS photos')[0];
+        $io->definitionList(['file' => $this->db->location()], ['driver' => $this->db->driver()], ...array_map(static fn (string $k, mixed $v): array => [$k => (string) $v],
             array_keys($counts + $this->db->provenance()), $counts + $this->db->provenance()));
 
         return Command::SUCCESS;

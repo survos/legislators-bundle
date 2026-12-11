@@ -52,16 +52,16 @@ final class LegislatorResolver
         $ids = array_keys($forms);
         $marks = implode(',', array_fill(0, count($ids), '?'));
         $candidates = [];
-        foreach ($this->db->fetchAll("SELECT p.id, p.name, p.bioguide, p.wikidata, p.birthday::VARCHAR AS birthday, ph.thumb_url
-            FROM leg.person p LEFT JOIN leg.photo ph ON ph.person_id = p.id WHERE p.id IN ($marks)", $ids) as $row) {
+        foreach ($this->db->fetchAll("SELECT p.id, p.name, p.bioguide, p.wikidata, p.birthday, ph.thumb_url
+            FROM person p LEFT JOIN photo ph ON ph.person_id = p.id WHERE p.id IN ($marks)", $ids) as $row) {
             if (null !== $row['birthday'] && $row['birthday'] > date('Y-m-d', strtotime($day.' -21 years'))) {
                 continue; // not yet of age on the date
             }
             $candidates[$row['id']] = new Candidate($row['id'], $row['name'], $row['bioguide'], $row['wikidata'], $row['thumb_url']);
         }
         $terms = [];
-        foreach ($this->db->fetchAll("SELECT person_id, office, state, district, party, start_date::VARCHAR AS start, end_date::VARCHAR AS \"end\"
-            FROM leg.term WHERE person_id IN ($marks) ORDER BY start_date", $ids) as $row) {
+        foreach ($this->db->fetchAll("SELECT person_id, office, state, district, party, start_date AS start, end_date AS \"end\"
+            FROM term WHERE person_id IN ($marks) ORDER BY start_date", $ids) as $row) {
             $terms[$row['person_id']][] = $row;
         }
 
@@ -80,13 +80,13 @@ final class LegislatorResolver
     /** @return array<string, mixed>|null a person with their terms and photo */
     public function person(string $id): ?array
     {
-        $person = $this->db->fetchAll('SELECT p.id, p.name, p.bioguide, p.wikidata, p.icpsr, p.govtrack, p.birthday::VARCHAR AS birthday, p.gender,
-            ph.thumb_url AS image, ph.file_page AS image_page FROM leg.person p LEFT JOIN leg.photo ph ON ph.person_id = p.id WHERE p.id = ?', [$id])[0] ?? null;
+        $person = $this->db->fetchAll('SELECT p.id, p.name, p.bioguide, p.wikidata, p.icpsr, p.govtrack, p.birthday, p.gender,
+            ph.thumb_url AS image, ph.file_page AS image_page FROM person p LEFT JOIN photo ph ON ph.person_id = p.id WHERE p.id = ?', [$id])[0] ?? null;
         if (null === $person) {
             return null;
         }
-        $person['terms'] = $this->db->fetchAll('SELECT office, state, district, party, start_date::VARCHAR AS start, end_date::VARCHAR AS "end",
-            first_congress, last_congress FROM leg.term WHERE person_id = ? ORDER BY start_date', [$id]);
+        $person['terms'] = $this->db->fetchAll('SELECT office, state, district, party, start_date AS start, end_date AS "end",
+            first_congress, last_congress FROM term WHERE person_id = ? ORDER BY start_date', [$id]);
 
         return $person;
     }
@@ -102,7 +102,7 @@ final class LegislatorResolver
             return [];
         }
         $found = [];
-        foreach ($this->db->fetchAll('SELECT person_id, form FROM leg.alias WHERE key = ? LIMIT '.self::MAX_CANDIDATES, [$mention->key]) as $row) {
+        foreach ($this->db->fetchAll('SELECT person_id, form FROM alias WHERE key = ? LIMIT '.self::MAX_CANDIDATES, [$mention->key]) as $row) {
             $found[$row['person_id']] = [$row['form'], self::FORM_POINTS[$row['form']] ?? 0, null];
         }
         // "J. Smith", "Senator Thos. Smith": no alias for the whole name, so try the surname and check the first letter.
@@ -110,9 +110,9 @@ final class LegislatorResolver
         if ([] === $found && count($words) > 1) {
             $surname = array_pop($words);
             $initial = $words[0][0];
-            foreach ($this->db->fetchAll("SELECT a.person_id, a.form, lower(left(strip_accents(p.first_name), 1)) AS initial FROM leg.alias a
-                JOIN leg.person p ON p.id = a.person_id WHERE a.key = ? AND a.form IN ('last', 'other_last') LIMIT ".self::MAX_CANDIDATES, [$surname]) as $row) {
-                if ($row['initial'] === $initial) {
+            foreach ($this->db->fetchAll("SELECT a.person_id, a.form, p.first_name FROM alias a
+                JOIN person p ON p.id = a.person_id WHERE a.key = ? AND a.form IN ('last', 'other_last') LIMIT ".self::MAX_CANDIDATES, [$surname]) as $row) {
+                if (str_starts_with(LegislatorDatabase::key((string) $row['first_name']), $initial)) {
                     $found[$row['person_id']] = [$row['form'], 5, sprintf('surname "%s", first name starts with %s', $surname, strtoupper($initial))];
                 }
             }
@@ -189,7 +189,7 @@ final class LegislatorResolver
     {
         if (null === $this->states) {
             $this->states = [];
-            foreach ($this->db->fetchAll('SELECT code, unnest(keys) AS key FROM leg.state') as $row) {
+            foreach ($this->db->fetchAll('SELECT key, code FROM state_key') as $row) {
                 $this->states[$row['key']] = $row['code'];
             }
         }

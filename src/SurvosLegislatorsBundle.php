@@ -23,11 +23,9 @@ final class SurvosLegislatorsBundle extends AbstractSurvosBundle
     {
         $definition->rootNode()->children()
             ->stringNode('data_dir')->defaultValue('%kernel.project_dir%/var/legislators')
-                ->info('Where a remote duckdb_uri is cached as congress.duckdb, and where it is read when duckdb_uri is null.')->end()
-            ->stringNode('duckdb_uri')->defaultNull()
-                ->info('Local path, or s3://, https:// or hf:// location of congress.duckdb (built by bench: tools/embedded-catalog/congress).')->end()
-            ->booleanNode('duckdb_cache')->defaultTrue()
-                ->info('Copy a remote duckdb_uri into data_dir once and read it locally; false queries it in place.')->end()
+                ->info('Where a remote uri is downloaded, and where congress.duckdb or congress.sqlite is read when uri is null.')->end()
+            ->stringNode('uri')->defaultNull()
+                ->info('congress.duckdb or congress.sqlite: a local path, or an https:// or hf://datasets/<org>/<name>/<file> URL downloaded once.')->end()
         ->end();
     }
 
@@ -37,8 +35,7 @@ final class SurvosLegislatorsBundle extends AbstractSurvosBundle
         $services = $container->services()->defaults()->autowire()->autoconfigure();
         $services->set(LegislatorDatabase::class)
             ->arg('$dataDir', $config['data_dir'])
-            ->arg('$uri', $config['duckdb_uri'])
-            ->arg('$cache', $config['duckdb_cache']);
+            ->arg('$uri', $config['uri']);
         $services->set(LegislatorResolver::class);
     }
 }

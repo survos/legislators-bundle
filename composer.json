@@ -1,24 +1,25 @@
 {
     "name": "survos/legislators-bundle",
-    "description": "Members of the US Congress, presidents and vice presidents since 1789 from a DuckDB file, with a resolver that links a name in a newspaper to a person by date and place.",
+    "description": "Members of the US Congress, presidents and vice presidents since 1789 from a DuckDB or SQLite file, with a resolver that links a name in a newspaper to a person by date and place.",
     "keywords": ["symfony", "congress", "legislators", "entity-linking", "ner", "duckdb", "bioguide", "wikidata"],
     "license": "MIT",
     "type": "symfony-bundle",
     "require": {
         "php": "^8.5",
-        "ext-pdo_duckdb": "*",
         "survos/kit-bundle": "^2.45",
         "symfony/config": "^8.2",
         "symfony/console": "^8.2",
         "symfony/dependency-injection": "^8.2",
         "symfony/filesystem": "^8.2",
         "symfony/framework-bundle": "^8.2",
+        "symfony/http-client": "^8.2",
         "symfony/http-kernel": "^8.2"
     },
     "require-dev": {
         "phpunit/phpunit": "^13.0"
     },
     "suggest": {
+        "ext-pdo_duckdb": "Reads congress.duckdb; without it the bundle reads congress.sqlite with pdo_sqlite.",
         "survos/command-bundle": "Exposes legislators:resolve and legislators:show as MCP agent tools."
     },
     "autoload": {"psr-4": {"Survos\\LegislatorsBundle\\": "src/"}},

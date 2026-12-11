@@ -9,18 +9,28 @@ use PHPUnit\Framework\TestCase;
 use Survos\LegislatorsBundle\Service\LegislatorDatabase;
 use Survos\LegislatorsBundle\Service\LegislatorResolver;
 
-/** Against a built congress.duckdb: set LEGISLATORS_DUCKDB to its path, or the test is skipped. */
+/**
+ * Against built files: LEGISLATORS_DUCKDB (congress.duckdb) and LEGISLATORS_SQLITE (congress.sqlite). Every case runs
+ * on each file that is set, so the shared SQL is checked on both drivers; with neither set the tests are skipped.
+ */
 final class ResolverTest extends TestCase
 {
-    private static ?LegislatorResolver $resolver = null;
+    /** @var array<string, LegislatorResolver> */
+    private static array $resolvers = [];
 
-    protected function setUp(): void
+    /** @return array<string, LegislatorResolver> */
+    private static function resolvers(): array
     {
-        $path = getenv('LEGISLATORS_DUCKDB') ?: '';
-        if (!is_file($path)) {
-            self::markTestSkipped('Set LEGISLATORS_DUCKDB to a built congress.duckdb');
+        foreach (['duckdb' => getenv('LEGISLATORS_DUCKDB'), 'sqlite' => getenv('LEGISLATORS_SQLITE')] as $driver => $path) {
+            if (is_string($path) && is_file($path) && ('sqlite' === $driver || extension_loaded('pdo_duckdb'))) {
+                self::$resolvers[$driver] ??= new LegislatorResolver(new LegislatorDatabase(sys_get_temp_dir(), $path));
+            }
         }
-        self::$resolver ??= new LegislatorResolver(new LegislatorDatabase(sys_get_temp_dir(), $path));
+        if ([] === self::$resolvers) {
+            self::markTestSkipped('Set LEGISLATORS_DUCKDB and/or LEGISLATORS_SQLITE to built congress files');
+        }
+
+        return self::$resolvers;
     }
 
     /** @return iterable<array{string, string, ?string, string}> mention, date, place, expected id */
@@ -38,16 +48,33 @@ final class ResolverTest extends TestCase
 
     public function testTwoSenatorsClayIn1840AreAmbiguous(): void
     {
-        $result = self::$resolver->resolve('Senator Clay', new \DateTimeImmutable('1840-06-01'));
-        self::assertTrue($result['ambiguous']);
-        self::assertEqualsCanonicalizing(['C000481', 'C000482'], [$result['candidates'][0]->id, $result['candidates'][1]->id]);
+        foreach (self::resolvers() as $driver => $resolver) {
+            $result = $resolver->resolve('Senator Clay', new \DateTimeImmutable('1840-06-01'));
+            self::assertTrue($result['ambiguous'], $driver);
+            self::assertEqualsCanonicalizing(['C000481', 'C000482'], [$result['candidates'][0]->id, $result['candidates'][1]->id], $driver);
+        }
     }
 
     #[DataProvider('cases')]
     public function testResolves(string $mention, string $date, ?string $place, string $expected): void
     {
-        $result = self::$resolver->resolve($mention, new \DateTimeImmutable($date), $place);
-        self::assertNotEmpty($result['candidates'], $mention);
-        self::assertSame($expected, $result['candidates'][0]->id, $mention.': '.implode(' | ', $result['candidates'][0]->reasons));
+        foreach (self::resolvers() as $driver => $resolver) {
+            $result = $resolver->resolve($mention, new \DateTimeImmutable($date), $place);
+            self::assertNotEmpty($result['candidates'], $driver.': '.$mention);
+            self::assertSame($expected, $result['candidates'][0]->id, $driver.': '.$mention.': '.implode(' | ', $result['candidates'][0]->reasons));
+        }
+    }
+
+    public function testSameCandidatesOnBothDrivers(): void
+    {
+        $resolvers = self::resolvers();
+        if (2 !== count($resolvers)) {
+            self::markTestSkipped('Needs both files');
+        }
+        foreach (['Senator Smith', 'J. Q. Adams', 'Mr. Lincoln of Ill.', 'Vice-President Colfax'] as $mention) {
+            $ids = array_map(static fn (LegislatorResolver $r): array => array_map(
+                static fn ($c): string => $c->id.':'.$c->score, $r->resolve($mention, new \DateTimeImmutable('1870-03-01'), null, 10)['candidates']), $resolvers);
+            self::assertSame($ids['duckdb'], $ids['sqlite'], $mention);
+        }
     }
 }

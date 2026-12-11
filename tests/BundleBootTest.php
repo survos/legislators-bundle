@@ -40,7 +40,7 @@ final class BundleBootTest extends TestCase
         $kernel->boot();
         $container = $kernel->getContainer()->get('test.service_container');
         self::assertInstanceOf(LegislatorResolver::class, $container->get(LegislatorResolver::class));
-        self::assertStringEndsWith('/var/legislators/congress.duckdb', $container->get(LegislatorDatabase::class)->localPath());
+        self::assertStringEndsWith('/var/legislators/congress.sqlite', $container->get(LegislatorDatabase::class)->location());
         $kernel->shutdown();
     }
 }
